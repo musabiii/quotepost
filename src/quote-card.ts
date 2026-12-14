@@ -71,8 +71,8 @@ async function loadImage(url: string) {
 
 export async function quoteCardAssets(): Promise<CardAssets> {
   const [horizon, rain] = await Promise.all([
-    loadImage("/images/horizon.webp"),
-    loadImage("/images/rain-glass.jpg"),
+    loadImage(`${import.meta.env.BASE_URL}images/horizon.webp`),
+    loadImage(`${import.meta.env.BASE_URL}images/rain-glass.jpg`),
     ...cardFonts.map(font => document.fonts.load(font, "Цитата Ѣ № 1 · Quote Č — «» … “")),
   ]);
   return { rain, horizon, grain: makeGrain() };

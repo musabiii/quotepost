@@ -219,7 +219,7 @@ function App() {
   return <>
     <style>{`@page { size: A4 ${format.page ?? "portrait"}; margin: 0; }`}</style>
     <header>
-      <div className="brand"><img src="/mark.svg" alt="" width="38" height="38" />QuotePost</div>
+      <div className="brand"><img src={`${import.meta.env.BASE_URL}mark.svg`} alt="" width="38" height="38" />QuotePost</div>
       <div className="actions">
         <div className="history">
           <button type="button" aria-label="Отменить" title="Отменить (Ctrl + Z)" disabled={!canUndo} onClick={undo}><Undo2 /></button>
