@@ -4,11 +4,11 @@ export const QUOTE_CARD_HEIGHT = 1350;
 const W = QUOTE_CARD_WIDTH;
 const H = QUOTE_CARD_HEIGHT;
 
-const SERIF = '"PT Serif", Georgia, serif';
-const SANS = '"Golos Text", Arial, sans-serif';
-const MONO = '"JetBrains Mono", Consolas, monospace';
-const GARAMOND = '"EB Garamond", Georgia, serif';
-const LORA = '"Lora", Georgia, serif';
+export const SERIF = '"PT Serif", Georgia, serif';
+export const SANS = '"Golos Text", Arial, sans-serif';
+export const MONO = '"JetBrains Mono", Consolas, monospace';
+export const GARAMOND = '"EB Garamond", Georgia, serif';
+export const LORA = '"Lora", Georgia, serif';
 const cardFonts = [`700 48px ${SERIF}`, `500 48px ${SANS}`, `400 48px ${MONO}`, `500 48px ${GARAMOND}`, `500 48px ${LORA}`];
 
 type Surface = CanvasRenderingContext2D;
@@ -21,6 +21,7 @@ type TextStyle = {
   size: number;
   color: string;
   family?: string;
+  italic?: boolean;
   weight?: number;
   align?: "left" | "center";
   leading?: number;
@@ -34,6 +35,7 @@ export type PageStyle = {
   quote: TextStyle;
   credit: TextStyle;
   quoteRotation?: number;
+  monochrome?: boolean;
   background: (context: Surface, assets: CardAssets, vertical: number) => void;
 };
 
@@ -87,7 +89,7 @@ function grain(context: Surface, assets: CardAssets, amount = .6) {
   context.globalAlpha = 1;
 }
 
-function line(context: Surface, x: number, y: number, x2: number, y2: number, color: string, width = 2) {
+export function line(context: Surface, x: number, y: number, x2: number, y2: number, color: string, width = 2) {
   context.strokeStyle = color;
   context.lineWidth = width;
   context.beginPath();
@@ -172,7 +174,7 @@ function fitText(context: Surface, value: string, style: TextStyle, minimum: num
   const { family = SERIF, weight = 700, leading = 1.13, align = "left" } = style;
   const text = style.uppercase ? value.toLocaleUpperCase("ru") : value;
   function measure(size: number) {
-    const font = `${weight} ${size}px ${family}`;
+    const font = `${style.italic ? "italic " : ""}${weight} ${size}px ${family}`;
     const rowHeight = size * leading;
     const maxLines = Math.floor(style.height / rowHeight);
     context.font = font;
@@ -675,7 +677,13 @@ export function drawQuoteCard(canvas: HTMLCanvasElement, template: PageStyle, te
   const vertical = canvas.height / H / scale;
   context.textBaseline = "alphabetic";
   context.setTransform(scale, 0, 0, scale * vertical, 0, 0);
+  context.save();
+  if (template.monochrome) {
+    fill(context, "#fff");
+    context.strokeStyle = context.fillStyle = "#000";
+  }
   template.background(context, assets, vertical);
+  context.restore();
   context.setTransform(scale, 0, 0, scale, 0, 0);
   const fitHeight = (style: TextStyle) => ({ ...style, y: style.y * vertical, height: style.height * vertical });
   context.save();
@@ -709,5 +717,16 @@ export function drawQuoteCard(canvas: HTMLCanvasElement, template: PageStyle, te
   const quoteClipped = fitText(context, text, quote, landscape ? 18 : 26, true);
   context.restore();
   const creditClipped = !!credit && fitText(context, credit, { family: SANS, weight: 600, ...author }, landscape ? 16 : 20, false);
+  // Color emoji fonts can ignore fillStyle. Skip the full-page readback for ordinary text.
+  if (template.monochrome && /[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u20E3]/u.test(text + credit)) {
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = image.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === pixels[i + 1] && pixels[i] === pixels[i + 2]) continue;
+      const gray = Math.round(pixels[i] * .299 + pixels[i + 1] * .587 + pixels[i + 2] * .114);
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = gray;
+    }
+    context.putImageData(image, 0, 0);
+  }
   return { quoteClipped, creditClipped };
 }

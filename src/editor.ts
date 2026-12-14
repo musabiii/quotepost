@@ -1,5 +1,8 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useMemo, useReducer } from "react";
 import { QUOTE_CARD_HEIGHT, QUOTE_CARD_TEMPLATES, QUOTE_CARD_WIDTH } from "./quote-card";
+import { inkTemplates } from "./print-templates";
+import { fontNames, templateFont, withFont, type FontName } from "./print-fonts";
+import { sizes, type Parts, type Position } from "./sheet";
 
 export const formats = [
   { ratio: "1:1", width: QUOTE_CARD_WIDTH, height: QUOTE_CARD_WIDTH, name: "Квадрат", page: null },
@@ -10,7 +13,7 @@ export const formats = [
 ] as const;
 
 const featured = ["horizon", "rain", "bauhaus", "herbarium", "vaporwave", "paper", "first-step", "light", "index"];
-export const templates = [
+const colorTemplates = [
   ...featured.map(id => QUOTE_CARD_TEMPLATES.find(item => item.id === id)!),
   ...QUOTE_CARD_TEMPLATES.filter(item => !featured.includes(item.id)),
 ];
@@ -19,6 +22,11 @@ export type Draft = {
   text: string;
   author: string;
   template: string;
+  monochrome: boolean;
+  inkTemplate: string;
+  fonts: Partial<Record<string, FontName>>;
+  parts: Parts;
+  position: Position;
   ratio: typeof formats[number]["ratio"];
 };
 
@@ -26,6 +34,11 @@ export const example: Draft = {
   text: "Путь в тысячу ли начинается с первого шага.",
   author: "Лао-цзы",
   template: "horizon",
+  monochrome: false,
+  inkTemplate: inkTemplates[0].id,
+  fonts: {},
+  parts: 1,
+  position: 0,
   ratio: "4:5",
 };
 
@@ -33,10 +46,15 @@ const storageKey = "quotepost.draft.v1";
 
 function restore(): Draft {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
-    if (typeof saved?.text === "string" && typeof saved.author === "string"
+    const saved = { ...example, ...JSON.parse(sessionStorage.getItem(storageKey) || "null") };
+    if (typeof saved.text === "string" && typeof saved.author === "string"
       && formats.some(f => f.ratio === saved.ratio)
-      && templates.some(t => t.id === saved.template)) return saved;
+      && colorTemplates.some(t => t.id === saved.template)
+      && typeof saved.monochrome === "boolean" && inkTemplates.some(t => t.id === saved.inkTemplate)
+      && saved.fonts && typeof saved.fonts === "object"
+      && Object.values(saved.fonts).every(name => fontNames.includes(name as FontName))
+      && sizes.some(s => s.parts === saved.parts)
+      && (saved.position === "all" || (Number.isInteger(saved.position) && saved.position >= 0 && saved.position < saved.parts))) return saved;
   } catch {
     // The editor also works when browser storage is disabled.
   }
@@ -61,6 +79,7 @@ function reduce(state: History, action: Action): History {
   }
 
   const next = { ...draft, ...action.patch };
+  if (next.position !== "all" && next.position >= next.parts) next.position = 0;
   if (draft.text === example.text && draft.author === example.author && draft.text !== next.text) {
     next.author = "";
   }
@@ -80,16 +99,31 @@ export function useEditor() {
     dispatch({ type: "edit", patch, typing: field ? { field, at: Date.now() } : undefined });
   }
 
-  const index = templates.findIndex(item => item.id === draft.template);
+  const format = formats.find(item => item.ratio === draft.ratio)!;
+  const monochrome = !!format.page && draft.monochrome;
+  const templates = useMemo(() => monochrome
+    ? inkTemplates.map(item => withFont(item, draft.fonts[item.id]))
+    : colorTemplates, [monochrome, draft.fonts]);
+  const index = templates.findIndex(item => item.id === (monochrome ? draft.inkTemplate : draft.template));
+  const originalFont = monochrome ? templateFont(inkTemplates[index]) : undefined;
+  function chooseFont(name: FontName) {
+    if (!monochrome || name === templateFont(templates[index])) return;
+    const fonts = { ...draft.fonts };
+    if (name === originalFont) delete fonts[draft.inkTemplate];
+    else fonts[draft.inkTemplate] = name;
+    edit({ fonts });
+  }
+  function chooseTemplate(id: string) {
+    edit(monochrome ? { inkTemplate: id } : { template: id });
+  }
   function step(offset: number) {
     const next = (index + offset + templates.length) % templates.length;
-    edit({ template: templates[next].id });
+    chooseTemplate(templates[next].id);
   }
 
   return {
-    draft, edit, step,
+    draft, edit, step, format, monochrome, templates, chooseTemplate, originalFont, chooseFont,
     template: templates[index],
-    format: formats.find(item => item.ratio === draft.ratio)!,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     undo: () => dispatch({ type: "undo" }),
